@@ -1,0 +1,16 @@
+{
+  "name": "sahasini-empowerment-foundation",
+  "version": "1.0.0",
+  "description": "Sahasini Empowerment Foundation",
+  "license": "ISC",
+  "author": "Suyash Dhiman",
+  "type": "commonjs",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^5.1.0"
+  }
+}
