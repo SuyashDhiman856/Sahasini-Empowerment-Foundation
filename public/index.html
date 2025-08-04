@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Women Safety - One Touch SOS</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      text-align: center;
+      padding: 50px;
+      background-color: #f9f9f9;
+    }
+    h1 {
+      color: #d32f2f;
+      margin-bottom: 40px;
+    }
+    #sosBtn {
+      font-size: 2rem;
+      padding: 25px 60px;
+      background-color: #d32f2f;
+      color: white;
+      border: none;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: background-color 0.3s ease;
+      box-shadow: 0 6px 15px rgba(211, 47, 47, 0.4);
+    }
+    #sosBtn:disabled {
+      background-color: #aa3333;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+    #message {
+      margin-top: 30px;
+      font-size: 1.2rem;
+      color: #333;
+      min-height: 60px;
+    }
+    #volunteerDetails {
+      margin-top: 15px;
+      font-weight: bold;
+      color: #1976d2;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>Women Safety - One Touch SOS</h1>
+  <div style="margin-bottom: 30px;">
+    <a href="/map" style="background: #1976d2; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block; margin: 0 10px;">View Safety Zone Map</a>
+    <a href="/volunteer-dashboard" style="background: #4CAF50; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block; margin: 0 10px;">Volunteer Dashboard</a>
+  </div>
+  <button id="sosBtn">SOS - Need Help</button>
+  <div id="message"></div>
+  <div id="volunteerDetails"></div>
+  <div id="safetyInfo" style="margin-top: 20px; padding: 15px; border-radius: 8px; display: none;"></div>
+
+  <script>
+    const sosBtn = document.getElementById('sosBtn');
+    const messageDiv = document.getElementById('message');
+    const volunteerDiv = document.getElementById('volunteerDetails');
+    const safetyInfoDiv = document.getElementById('safetyInfo');
+
+          sosBtn.addEventListener('click', () => {
+        messageDiv.textContent = '';
+        volunteerDiv.textContent = '';
+        safetyInfoDiv.style.display = 'none';
+
+        if (!navigator.geolocation) {
+          messageDiv.textContent = 'Geolocation is not supported by your browser.';
+          return;
+        }
+
+        sosBtn.disabled = true;
+        messageDiv.textContent = 'Detecting your location...';
+
+        navigator.geolocation.getCurrentPosition(onSuccess, onError, {
+          enableHighAccuracy: true,
+          timeout: 10000,
+          maximumAge: 0
+        });
+
+        function onSuccess(position) {
+          const lat = position.coords.latitude;
+          const lng = position.coords.longitude;
+          messageDiv.textContent = 'Analyzing your location and finding nearby help...';
+
+          // First, check safety zone information
+          checkSafetyZone(lat, lng).then(() => {
+            // Then send SOS request
+            sendSOSRequest(lat, lng);
+          });
+        }
+
+              function onError(error) {
+          switch(error.code) {
+            case error.PERMISSION_DENIED:
+              messageDiv.textContent = 'Location permission denied.';
+              break;
+            case error.POSITION_UNAVAILABLE:
+              messageDiv.textContent = 'Location information is unavailable.';
+              break;
+            case error.TIMEOUT:
+              messageDiv.textContent = 'Location request timed out.';
+              break;
+            default:
+              messageDiv.textContent = 'An unknown error occurred.';
+              break;
+          }
+          sosBtn.disabled = false;
+        }
+      });
+
+      // Check safety zone information for the user's location
+      async function checkSafetyZone(lat, lng) {
+        try {
+          const response = await fetch('/api/safety-zones');
+          const safetyData = await response.json();
+          
+          let nearestZone = null;
+          let minDistance = Infinity;
+          
+          // Find the nearest safety zone
+          Object.keys(safetyData).forEach(city => {
+            safetyData[city].forEach(zone => {
+              const distance = getDistance(lat, lng, zone.latitude, zone.longitude);
+              if (distance < minDistance) {
+                minDistance = distance;
+                nearestZone = { ...zone, city };
+              }
+            });
+          });
+          
+          if (nearestZone && minDistance < 5) { // Within 5km
+            const riskColor = getRiskColor(nearestZone.risk_level);
+            safetyInfoDiv.innerHTML = `
+              <div style="background: ${riskColor}20; border-left: 4px solid ${riskColor}; padding: 10px;">
+                <h4 style="margin: 0 0 8px 0; color: #333;">Location Safety Alert</h4>
+                <p style="margin: 5px 0; font-size: 0.9rem;"><strong>Nearest Zone:</strong> ${nearestZone.place}, ${nearestZone.city}</p>
+                <p style="margin: 5px 0; font-size: 0.9rem;"><strong>Risk Level:</strong> <span style="color: ${riskColor}; font-weight: bold;">${nearestZone.risk_level}</span></p>
+                <p style="margin: 5px 0; font-size: 0.9rem;"><strong>Distance:</strong> ${minDistance.toFixed(1)} km away</p>
+                <p style="margin: 5px 0; font-size: 0.9rem;"><strong>Crime Count:</strong> ${nearestZone.crime_count}</p>
+              </div>
+            `;
+            safetyInfoDiv.style.display = 'block';
+          }
+        } catch (error) {
+          console.error('Error checking safety zone:', error);
+        }
+      }
+
+      // Send SOS request to find nearest volunteer
+      async function sendSOSRequest(lat, lng) {
+        try {
+          // First check if we're in Dehradun area
+          const isInDehradun = await checkIfInDehradun(lat, lng);
+          
+          messageDiv.textContent = 'Finding nearest available volunteer...';
+          
+          const response = await fetch('/api/sos', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ lat, lng, city: isInDehradun ? 'dehradun' : null })
+          });
+          
+          const data = await response.json();
+          
+          if (data.volunteer) {
+            messageDiv.textContent = '🚨 EMERGENCY: Help is on the way! 🚨';
+            volunteerDiv.innerHTML = `
+              <div style="background: #e8f5e8; border: 2px solid #4CAF50; border-radius: 8px; padding: 15px; margin-top: 15px; box-shadow: 0 4px 8px rgba(0,0,0,0.1);">
+                <h3 style="margin: 0 0 10px 0; color: #2E7D32;">✅ Volunteer Assigned Successfully</h3>
+                <p style="margin: 5px 0;"><strong>👤 Name:</strong> ${data.volunteer.first_name} ${data.volunteer.last_name}</p>
+                <p style="margin: 5px 0;"><strong>📞 Phone:</strong> <a href="tel:${data.volunteer.phone}" style="color: #1976d2; font-weight: bold;">${data.volunteer.phone}</a></p>
+                <p style="margin: 5px 0;"><strong>👥 Gender:</strong> ${data.volunteer.gender}</p>
+                <p style="margin: 5px 0;"><strong>🎯 Specialization:</strong> ${data.volunteer.specialization || 'Volunteer'}</p>
+                <p style="margin: 5px 0;"><strong>📍 Volunteer Location:</strong> (${data.volunteer.lat.toFixed(4)}, ${data.volunteer.lng.toFixed(4)})</p>
+                <p style="margin: 5px 0;"><strong>📍 Your Location:</strong> (${lat.toFixed(4)}, ${lng.toFixed(4)})</p>
+                <p style="margin: 10px 0 0 0; font-size: 0.9rem; color: #666;">🚨 The volunteer has been notified and is on their way to your location. Stay safe!</p>
+                <div style="margin-top: 15px; padding: 10px; background: #fff3cd; border: 1px solid #ffeaa7; border-radius: 5px;">
+                  <p style="margin: 0; font-size: 0.9rem; color: #856404;"><strong>⚠️ Emergency Instructions:</strong></p>
+                  <ul style="margin: 5px 0; padding-left: 20px; font-size: 0.8rem; color: #856404;">
+                    <li>Call the volunteer immediately</li>
+                    <li>Stay in a safe, well-lit area</li>
+                    <li>Keep your phone charged</li>
+                    <li>Share your location with trusted contacts</li>
+                  </ul>
+                </div>
+              </div>
+            `;
+            
+            // Add a button to view location on map
+            volunteerDiv.innerHTML += `
+              <div style="margin-top: 15px; text-align: center;">
+                <a href="/map?lat=${lat}&lng=${lng}&sos=true" style="background: #ff5722; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; font-weight: bold;">
+                  🗺️ View Location on Map
+                </a>
+              </div>
+            `;
+          } else {
+            messageDiv.textContent = '⚠️ No volunteers available at the moment. Please try again or contact emergency services.';
+            volunteerDiv.innerHTML = `
+              <div style="background: #fff3cd; border: 1px solid #ffeaa7; border-radius: 8px; padding: 15px; margin-top: 15px;">
+                <h3 style="margin: 0 0 10px 0; color: #856404;">Emergency Contact Numbers</h3>
+                <p style="margin: 5px 0;"><strong>🚔 Police:</strong> <a href="tel:100" style="color: #1976d2;">100</a></p>
+                <p style="margin: 5px 0;"><strong>🚑 Ambulance:</strong> <a href="tel:102" style="color: #1976d2;">102</a></p>
+                <p style="margin: 5px 0;"><strong>🚒 Fire:</strong> <a href="tel:101" style="color: #1976d2;">101</a></p>
+                <p style="margin: 10px 0 0 0; font-size: 0.9rem; color: #856404;">Please contact emergency services immediately.</p>
+              </div>
+            `;
+          }
+        } catch (error) {
+          messageDiv.textContent = '❌ Failed to send SOS request. Please try again or contact emergency services.';
+          console.error('Error sending SOS:', error);
+        } finally {
+          sosBtn.disabled = false;
+        }
+      }
+      
+      // Check if location is in Dehradun area
+      async function checkIfInDehradun(lat, lng) {
+        try {
+          const response = await fetch('/api/safety-zones');
+          const safetyData = await response.json();
+          
+          if (safetyData.Dehradun) {
+            // Check if location is within Dehradun bounds
+            const dehradunBounds = {
+              north: 30.5,
+              south: 30.2,
+              east: 78.2,
+              west: 77.8
+            };
+            
+            return lat >= dehradunBounds.south && lat <= dehradunBounds.north &&
+                   lng >= dehradunBounds.west && lng <= dehradunBounds.east;
+          }
+          return false;
+        } catch (error) {
+          console.error('Error checking Dehradun location:', error);
+          return false;
+        }
+      }
+
+      // Calculate distance between two coordinates
+      function getDistance(lat1, lng1, lat2, lng2) {
+        const R = 6371; // Earth's radius in km
+        const dLat = (lat2 - lat1) * Math.PI / 180;
+        const dLng = (lng2 - lng1) * Math.PI / 180;
+        const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+                  Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                  Math.sin(dLng/2) * Math.sin(dLng/2);
+        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+        return R * c;
+      }
+
+      // Get color based on risk level
+      function getRiskColor(riskLevel) {
+        switch(riskLevel.toLowerCase()) {
+          case 'safe': return '#4CAF50';
+          case 'risky': return '#FF9800';
+          case 'danger': return '#F44336';
+          default: return '#999';
+        }
+      }
+  </script>
+
+</body>
+</html>
